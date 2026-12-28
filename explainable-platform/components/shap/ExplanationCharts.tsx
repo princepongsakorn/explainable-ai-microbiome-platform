@@ -1,5 +1,5 @@
-import { ReactNode, useEffect, useId, useState } from "react";
-import { ArrowsPointingOutIcon, InformationCircleIcon } from "@heroicons/react/24/outline";
+import { CSSProperties, ReactNode, useEffect, useId, useState, useLayoutEffect, useRef } from "react";
+import { ArrowsPointingOutIcon, CheckIcon, InformationCircleIcon } from "@heroicons/react/24/outline";
 import {
   genusOf,
   globalImportance,
@@ -20,6 +20,7 @@ import {
   DialogTitle,
 } from "@/components/ui/dialog";
 import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
+import { Toggle } from "@/components/ui/toggle";
 import { Separator } from "@/components/ui/separator";
 import {
   Tooltip,
@@ -82,9 +83,6 @@ const MIN_EXPANDED_WIDTH = 900;
 /** Rows get taller when expanded — reading them is the point of expanding. */
 const EXPANDED_ROW_SCALE = 1.35;
 
-const nativeControl =
-  "rounded-md border border-input bg-background px-2 py-1 text-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring";
-
 /** Everything a chart needs to draw itself at the size the frame decided on. */
 type ChartView = {
   explanation: Explanation;
@@ -97,6 +95,42 @@ type ChartView = {
 };
 
 /** Viewport width, tracked only while something needs it. */
+/**
+ * shap-svg right-aligns taxon names in a fixed 260px column, so a long name
+ * runs out past the chart's left edge and the drawer cuts it off. This measures
+ * the overhang, gives it back as padding, and draws the chart that much
+ * narrower. It also carries the `shap-bold` label style.
+ */
+function ShapBold({
+  width,
+  children,
+}: {
+  width: number;
+  children: (width: number) => ReactNode;
+}) {
+  const ref = useRef<HTMLDivElement>(null);
+  const [overhang, setOverhang] = useState(0);
+  const measure = () => {
+    let left = 0;
+    ref.current
+      ?.querySelectorAll<SVGTextElement>("text[font-style]")
+      .forEach((text) => (left = Math.min(left, text.getBBox().x)));
+    setOverhang(left < 0 ? Math.ceil(-left) + 4 : 0);
+  };
+  // After every render: the names change with the slider, sorting and grouping.
+  useLayoutEffect(measure);
+  // And once the web font arrives, which changes how wide the names are.
+  useEffect(() => {
+    document.fonts.ready.then(measure);
+  }, []);
+
+  return (
+    <div ref={ref} className="shap-bold" style={{ paddingLeft: overhang }}>
+      {children(width - overhang)}
+    </div>
+  );
+}
+
 function useViewportWidth(active: boolean) {
   const [width, setWidth] = useState(1280);
 
@@ -203,102 +237,123 @@ function ChartFrame({
   const sliderMax = Math.min(MAX_DISPLAY, featureCount);
   const shown = Math.min(maxDisplay, sliderMax);
 
-  const controls = (placement: "inline" | "expanded") => (
-    <div className="flex flex-wrap items-center gap-x-3 gap-y-2 text-sm text-muted-foreground">
-      {showMaxDisplay && (
-        <>
-          <label htmlFor={`${controlId}-${placement}-shown`}>Features shown</label>
-          <input
-            id={`${controlId}-${placement}-shown`}
-            type="range"
-            // A chart with fewer rows than the usual minimum still gets a slider
-            // whose range is valid.
-            min={Math.min(MIN_DISPLAY, sliderMax)}
-            max={sliderMax}
-            value={shown}
-            onChange={(event) => setMaxDisplay(Number(event.target.value))}
-            className="min-w-[8rem] flex-1 accent-primary"
-          />
-          <span className="w-16 text-right tabular-nums text-foreground">
-            {shown} / {featureCount}
-          </span>
-        </>
-      )}
-      <label className={cn(
-          "flex items-center gap-1.5 whitespace-nowrap",
-          showMaxDisplay && "border-l pl-3",
-        )}>
-        <input
-          type="checkbox"
-          checked={groupByGenus}
-          onChange={(event) => setGroupByGenus(event.target.checked)}
-          className="accent-primary"
-        />
-        Group by genus
-      </label>
-      {extraControls}
-      {showRowSort && (
-        <label className="flex items-center gap-1.5 whitespace-nowrap border-l pl-3">
-          Sort
-          <select
-            value={rowSort}
-            onChange={(event) => setRowSort(event.target.value as RowSort)}
-            className={nativeControl}
-          >
-            {ROW_SORTS.map((option) => (
-              <option key={option.value} value={option.value}>
-                {option.label}
-              </option>
-            ))}
-          </select>
-        </label>
-      )}
-      {showPrecision && (
-        <span className="flex items-center gap-1.5 border-l pl-3">
-          <span id={`${controlId}-${placement}-precision`}>Values</span>
-          <ToggleGroup
-            type="single"
+  // One bar for every chart. Each control is a 32px block of its own, so when
+  // the bar wraps in a narrow drawer nothing is left with a stray divider.
+  const controls = (placement: "inline" | "expanded") => {
+    const sliderMin = Math.min(MIN_DISPLAY, sliderMax);
+    const filled =
+      sliderMax > sliderMin ? ((shown - sliderMin) / (sliderMax - sliderMin)) * 100 : 100;
+    return (
+      <div className="flex flex-wrap items-center gap-x-2 gap-y-1.5 rounded-lg border bg-muted/50 p-1.5 text-sm text-muted-foreground">
+        {showMaxDisplay && (
+          <div className="flex h-8 min-w-[16rem] max-w-sm flex-1 items-center gap-2.5 pl-2">
+            <label htmlFor={`${controlId}-${placement}-shown`}>{groupByGenus ? "Genera" : "Taxa"}</label>
+            <input
+              id={`${controlId}-${placement}-shown`}
+              type="range"
+              // A chart with fewer rows than the usual minimum still gets a slider
+              // whose range is valid.
+              min={sliderMin}
+              max={sliderMax}
+              value={shown}
+              onChange={(event) => setMaxDisplay(Number(event.target.value))}
+              className="chart-range min-w-0 flex-1"
+              style={{ "--filled": `${filled}%` } as CSSProperties}
+            />
+            <span className="whitespace-nowrap tabular-nums">
+              <span className="font-medium text-foreground">{shown}</span> / {featureCount}
+            </span>
+          </div>
+        )}
+        <div className="ml-auto flex flex-wrap items-center gap-2">
+          <Toggle
             variant="outline"
             size="sm"
-            aria-labelledby={`${controlId}-${placement}-precision`}
-            value={String(decimals)}
-            onValueChange={(value) => {
-              const option = PRECISIONS.find((item) => String(item.value) === value);
-              if (option) setDecimals(option.value);
-            }}
+            pressed={groupByGenus}
+            onPressedChange={setGroupByGenus}
+            className="h-8 gap-1.5 bg-background px-2.5 font-normal data-[state=on]:border-primary data-[state=on]:bg-primary/10 data-[state=on]:text-primary"
           >
-            {PRECISIONS.map((option) => (
-              <ToggleGroupItem
-                key={option.value}
-                value={String(option.value)}
-                title={option.hint}
-                aria-label={option.hint}
-                className="h-7 min-w-7 px-2 tabular-nums"
+            {/* A box, so that off does not read as a faint tick. */}
+            <span
+              aria-hidden="true"
+              className={cn(
+                "flex h-3.5 w-3.5 items-center justify-center rounded-sm border",
+                groupByGenus && "border-primary bg-primary text-primary-foreground",
+              )}
+            >
+              {groupByGenus && <CheckIcon className="h-3 w-3" />}
+            </span>
+            Group by genus
+          </Toggle>
+          {extraControls}
+          {showRowSort && (
+            <Select value={rowSort} onValueChange={(value) => setRowSort(value as RowSort)}>
+              <SelectTrigger
+                aria-label="Sort rows by"
+                className="h-8 w-auto gap-1.5 bg-background px-2.5"
               >
-                {option.label}
-              </ToggleGroupItem>
-            ))}
-          </ToggleGroup>
-        </span>
-      )}
-    </div>
-  );
+                <span className="text-muted-foreground">Sort</span>
+                <span className="text-foreground">
+                  <SelectValue />
+                </span>
+              </SelectTrigger>
+              <SelectContent>
+                <SelectGroup>
+                  {ROW_SORTS.map((option) => (
+                    <SelectItem key={option.value} value={option.value}>
+                      {option.label}
+                    </SelectItem>
+                  ))}
+                </SelectGroup>
+              </SelectContent>
+            </Select>
+          )}
+          {showPrecision && (
+            <ToggleGroup
+              type="single"
+              size="sm"
+              aria-label="Decimal places"
+              value={String(decimals)}
+              onValueChange={(value) => {
+                const option = PRECISIONS.find((item) => String(item.value) === value);
+                if (option) setDecimals(option.value);
+              }}
+              className="h-8 gap-0.5 rounded-md border bg-background p-0.5"
+            >
+              {PRECISIONS.map((option) => (
+                <ToggleGroupItem
+                  key={option.value}
+                  value={String(option.value)}
+                  title={option.hint}
+                  aria-label={option.hint}
+                  className="h-6 min-w-7 rounded-sm px-1.5 tabular-nums data-[state=on]:bg-primary data-[state=on]:text-primary-foreground"
+                >
+                  {option.label}
+                </ToggleGroupItem>
+              ))}
+            </ToggleGroup>
+          )}
+          {placement === "inline" && (
+            <Button
+              type="button"
+              variant="ghost"
+              size="sm"
+              onClick={() => setExpanded(true)}
+              aria-label={`Expand ${title} to full screen`}
+              title="Expand to full screen"
+              className="h-8 w-8 p-0"
+            >
+              <ArrowsPointingOutIcon aria-hidden="true" />
+            </Button>
+          )}
+        </div>
+      </div>
+    );
+  };
 
   return (
     <div>
-      <div className="mb-2 flex items-center gap-3">
-        <div className="min-w-0 flex-1">{controls("inline")}</div>
-        <Button
-          type="button"
-          variant="secondary"
-          size="sm"
-          onClick={() => setExpanded(true)}
-          aria-label={`Expand ${title} to full screen`}
-        >
-          <ArrowsPointingOutIcon aria-hidden="true" />
-          Expand
-        </Button>
-      </div>
+      <div className="mb-3">{controls("inline")}</div>
 
       <div ref={chartBoxRef} className="overflow-x-auto">
         {children({
@@ -366,14 +421,18 @@ export function GlobalImportanceChart({ predictionId }: { predictionId?: string 
       rowHeight={26}
     >
       {({ explanation, maxDisplay, groupByGenus, width, rowHeight }) => (
-        <Plots.bar
-          explanation={explanation}
-          labels={RESEARCH_LABELS}
-          groupByGenus={groupByGenus}
-          maxDisplay={maxDisplay}
-          width={width}
-          rowHeight={rowHeight}
-        />
+        <ShapBold width={width}>
+          {(width) => (
+            <Plots.bar
+              explanation={explanation}
+              labels={RESEARCH_LABELS}
+              groupByGenus={groupByGenus}
+              maxDisplay={maxDisplay}
+              width={width}
+              rowHeight={rowHeight}
+            />
+          )}
+        </ShapBold>
       )}
     </ChartFrame>
   );
@@ -390,15 +449,19 @@ export function GlobalBeeswarmChart({ predictionId }: { predictionId?: string })
       rowHeight={28}
     >
       {({ explanation, maxDisplay, groupByGenus, rowSort, width, rowHeight }) => (
-        <Plots.beeswarm
-          explanation={explanation}
-          labels={RESEARCH_LABELS}
-          groupByGenus={groupByGenus}
-          rowSort={rowSort}
-          maxDisplay={maxDisplay}
-          width={width}
-          rowHeight={rowHeight}
-        />
+        <ShapBold width={width}>
+          {(width) => (
+            <Plots.beeswarm
+              explanation={explanation}
+              labels={RESEARCH_LABELS}
+              groupByGenus={groupByGenus}
+              rowSort={rowSort}
+              maxDisplay={maxDisplay}
+              width={width}
+              rowHeight={rowHeight}
+            />
+          )}
+        </ShapBold>
       )}
     </ChartFrame>
   );
@@ -425,18 +488,22 @@ export function GlobalHeatmapChart({ predictionId }: { predictionId?: string }) 
       rowHeight={26}
     >
       {({ explanation, maxDisplay, groupByGenus, rowSort, width, rowHeight }) => (
-        <Plots.heatmap
-          explanation={explanation}
-          labels={RESEARCH_LABELS}
-          groupByGenus={groupByGenus}
-          rowSort={rowSort}
-          maxDisplay={maxDisplay}
-          width={width}
-          rowHeight={rowHeight}
-          onSampleClick={(sampleId) =>
-            peek.onSampleClick(sampleIndexOf(explanation, sampleId))
-          }
-        />
+        <ShapBold width={width}>
+          {(width) => (
+            <Plots.heatmap
+              explanation={explanation}
+              labels={RESEARCH_LABELS}
+              groupByGenus={groupByGenus}
+              rowSort={rowSort}
+              maxDisplay={maxDisplay}
+              width={width}
+              rowHeight={rowHeight}
+              onSampleClick={(sampleId) =>
+                peek.onSampleClick(sampleIndexOf(explanation, sampleId))
+              }
+            />
+          )}
+        </ShapBold>
       )}
     </ChartFrame>
   );
@@ -466,16 +533,20 @@ export function LocalWaterfallChart({
       {({ explanation, maxDisplay, decimals, groupByGenus, width, rowHeight }) => (
         <LocalChart explanation={explanation} recordId={recordId}>
           {(sampleIndex) => (
-            <Plots.waterfall
-              explanation={explanation}
-              labels={RESEARCH_LABELS}
-              groupByGenus={groupByGenus}
-              sampleIndex={sampleIndex}
-              maxDisplay={maxDisplay}
-              decimals={decimals}
-              width={width}
-              rowHeight={rowHeight}
-            />
+            <ShapBold width={width}>
+              {(width) => (
+                <Plots.waterfall
+                  explanation={explanation}
+                  labels={RESEARCH_LABELS}
+                  groupByGenus={groupByGenus}
+                  sampleIndex={sampleIndex}
+                  maxDisplay={maxDisplay}
+                  decimals={decimals}
+                  width={width}
+                  rowHeight={rowHeight}
+                />
+              )}
+            </ShapBold>
           )}
         </LocalChart>
       )}

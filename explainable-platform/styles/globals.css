@@ -119,3 +119,51 @@ body {
     @apply bg-background text-foreground;
   }
 }
+
+/* Chart labels in semibold black, after the paper's figure: taxon names and
+   "other taxa" (the labels shap-svg gives a font-style), and the waterfall's
+   prediction and average (grey). Values and axis ticks stay regular. */
+.shap-bold text[font-style],
+.shap-bold text[fill="#777777"] {
+  font-weight: 600;
+  fill: #000;
+}
+
+/* A long taxon name starts left of the chart's own box; let it paint into the
+   padding that ShapBold reserves for it. */
+.shap-bold svg {
+  overflow: visible;
+}
+
+/* The taxa slider in the chart toolbar: a thin track filled up to the thumb.
+   --filled is set by the component, because WebKit has no progress pseudo-element. */
+.chart-range {
+  appearance: none;
+  height: 4px;
+  border-radius: 9999px;
+  background: linear-gradient(
+    to right,
+    hsl(var(--primary)) var(--filled),
+    hsl(var(--border)) var(--filled)
+  );
+  cursor: pointer;
+}
+.chart-range::-webkit-slider-thumb {
+  appearance: none;
+  height: 14px;
+  width: 14px;
+  border-radius: 9999px;
+  border: 2px solid hsl(var(--primary));
+  background: hsl(var(--background));
+}
+.chart-range::-moz-range-thumb {
+  height: 10px;
+  width: 10px;
+  border-radius: 9999px;
+  border: 2px solid hsl(var(--primary));
+  background: hsl(var(--background));
+}
+.chart-range:focus-visible {
+  outline: 2px solid hsl(var(--ring));
+  outline-offset: 4px;
+}
