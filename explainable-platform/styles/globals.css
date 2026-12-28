@@ -139,13 +139,14 @@ body {
    --filled is set by the component, because WebKit has no progress pseudo-element. */
 .chart-range {
   appearance: none;
-  height: 4px;
-  border-radius: 9999px;
+  /* Tall enough to click; only the 4px line in the middle is painted. */
+  height: 16px;
   background: linear-gradient(
-    to right,
-    hsl(var(--primary)) var(--filled),
-    hsl(var(--border)) var(--filled)
-  );
+      to right,
+      hsl(var(--primary)) var(--filled),
+      hsl(var(--border)) var(--filled)
+    )
+    center / 100% 4px no-repeat;
   cursor: pointer;
 }
 .chart-range::-webkit-slider-thumb {
@@ -165,5 +166,5 @@ body {
 }
 .chart-range:focus-visible {
   outline: 2px solid hsl(var(--ring));
-  outline-offset: 4px;
+  outline-offset: 2px;
 }

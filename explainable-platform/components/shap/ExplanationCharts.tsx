@@ -94,7 +94,6 @@ type ChartView = {
   rowHeight: number;
 };
 
-/** Viewport width, tracked only while something needs it. */
 /**
  * shap-svg right-aligns taxon names in a fixed 260px column, so a long name
  * runs out past the chart's left edge and the drawer cuts it off. This measures
@@ -131,6 +130,40 @@ function ShapBold({
   );
 }
 
+/** An on/off switch in the chart toolbar. */
+function ToolbarToggle({
+  pressed,
+  onPressedChange,
+  children,
+}: {
+  pressed: boolean;
+  onPressedChange: (pressed: boolean) => void;
+  children: ReactNode;
+}) {
+  return (
+    <Toggle
+      variant="outline"
+      size="sm"
+      pressed={pressed}
+      onPressedChange={onPressedChange}
+      className="h-8 gap-1.5 bg-background px-2.5 font-normal data-[state=on]:border-primary data-[state=on]:bg-primary/10 data-[state=on]:text-primary"
+    >
+      {/* A box, so that off does not read as a faint tick. */}
+      <span
+        aria-hidden="true"
+        className={cn(
+          "flex h-3.5 w-3.5 items-center justify-center rounded-sm border",
+          pressed && "border-primary bg-primary text-primary-foreground",
+        )}
+      >
+        {pressed && <CheckIcon className="h-3 w-3" />}
+      </span>
+      {children}
+    </Toggle>
+  );
+}
+
+/** Viewport width, tracked only while something needs it. */
 function useViewportWidth(active: boolean) {
   const [width, setWidth] = useState(1280);
 
@@ -266,25 +299,9 @@ function ChartFrame({
           </div>
         )}
         <div className="ml-auto flex flex-wrap items-center gap-2">
-          <Toggle
-            variant="outline"
-            size="sm"
-            pressed={groupByGenus}
-            onPressedChange={setGroupByGenus}
-            className="h-8 gap-1.5 bg-background px-2.5 font-normal data-[state=on]:border-primary data-[state=on]:bg-primary/10 data-[state=on]:text-primary"
-          >
-            {/* A box, so that off does not read as a faint tick. */}
-            <span
-              aria-hidden="true"
-              className={cn(
-                "flex h-3.5 w-3.5 items-center justify-center rounded-sm border",
-                groupByGenus && "border-primary bg-primary text-primary-foreground",
-              )}
-            >
-              {groupByGenus && <CheckIcon className="h-3 w-3" />}
-            </span>
+          <ToolbarToggle pressed={groupByGenus} onPressedChange={setGroupByGenus}>
             Group by genus
-          </Toggle>
+          </ToolbarToggle>
           {extraControls}
           {showRowSort && (
             <Select value={rowSort} onValueChange={(value) => setRowSort(value as RowSort)}>
@@ -717,16 +734,10 @@ export function GlobalDependenceChart({ predictionId }: { predictionId?: string 
         // rather than a title attribute: that one waits a second, cannot be
         // styled, and never appears on a touch screen. The provider is local
         // because the sidebar's does not reach this far.
-        <span className="flex items-center gap-1.5 whitespace-nowrap border-l pl-3 text-sm text-muted-foreground">
-          <label className="flex items-center gap-1.5">
-            <input
-              type="checkbox"
-              checked={colorByInteraction}
-              onChange={(event) => setColorByInteraction(event.target.checked)}
-              className="accent-primary"
-            />
+        <span className="flex items-center gap-1">
+          <ToolbarToggle pressed={colorByInteraction} onPressedChange={setColorByInteraction}>
             Interaction mode
-          </label>
+          </ToolbarToggle>
           <TooltipProvider delayDuration={200}>
             <Tooltip>
               <TooltipTrigger asChild>
